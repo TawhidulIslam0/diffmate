@@ -1,0 +1,43 @@
+# DiffMate — Android text & file comparison utility
+
+DiffMate is a local-first Flutter Android app with an optional Node.js API. Version 1 focuses on a usable text comparison workflow: compare text, import text files from your computer/emulator, view line changes, edit/recompare, swap inputs, merge, copy/export, save local history, sign in, and see Free/Pro billing plans.
+
+## Features implemented in this starter
+- Flutter/Dart Android client organized by feature and shared layers
+- Text compare with line-level LCS-based diff and word-level changed spans for paired changed lines
+- Side-by-side and unified result modes
+- Ignore case / whitespace options, hide unchanged lines
+- Import text-based files via Android document picker (`file_picker`); works with files accessible from emulator including host-shared folders
+- Save local comparison history (SQLite via sqflite), delete history, reopen saved entries
+- Merge changed text by choosing Original or Revised, copy/export text
+- Email/password registration and sign-in against API; no Google login
+- Free and Pro ($10/month) plan UI and Google Play Billing wiring scaffold
+- Node/TypeScript REST API, JWT auth, PostgreSQL/Prisma schema, health, account, comparison history sync endpoints
+
+## Not yet production-configured
+Google Play product ID, Play Console subscription product, signing, server secrets, deployed API URL, PostgreSQL instance, and Play purchase verification must be configured by you. Purchase UI wiring uses the Flutter `in_app_purchase` plugin but server-side purchase verification is intentionally marked as a production task. This project does not claim a verified paid entitlement before server validation.
+
+## Run backend
+1. Install Node.js 20+ and PostgreSQL.
+2. `cd backend && cp .env.example .env` and fill values.
+3. `npm install`
+4. `npx prisma generate && npx prisma migrate dev --name init`
+5. `npm run dev`
+6. API defaults to `http://localhost:4000`; Android emulator uses `http://10.0.2.2:4000`.
+
+## Run Flutter
+1. Install Flutter stable and Android SDK.
+2. In `mobile`, run `flutter create --platforms=android .` once to regenerate the standard Android Gradle wrapper and template files; review/retain the package ID `com.example.diffmate` if Flutter asks. Then run `flutter pub get`.
+3. For emulator, API base URL defaults to `http://10.0.2.2:4000`. For a physical phone, change it to your computer's LAN IP in `mobile/lib/core/config/app_config.dart`.
+4. `flutter run`
+
+## Files from your computer
+The app uses Android's system picker through `file_picker`. On an emulator, files can be selected from the emulator's Downloads or shared locations. To move PC files into emulator storage, use Android Studio Device Explorer, emulator drag-and-drop, or the emulator's shared folder. The app does not directly browse the host PC's filesystem (Android sandbox limitation).
+
+## Free vs Pro
+- Free: local comparisons, import text files, line/word differences, options, local history, merge, copy/export.
+- Pro ($10/month planned): advanced document/image/spreadsheet comparison and future cloud sync/AI features. Core text comparison remains free.
+- Billing product ID placeholder: `diffmate_pro_monthly`. Create it in Play Console and update `mobile/lib/core/config/app_config.dart`.
+
+## API security notes
+Use a strong JWT secret and HTTPS in production. The backend uses password hashing, validation, rate limiting, helmet, and token expiration. Do not expose secrets in the mobile app. Add server-side Google Play purchase verification before production entitlements.
