@@ -7,9 +7,9 @@ DiffMate is a local-first Flutter Android app with a Node.js API for required em
 - Text compare with line-level LCS-based diff and word-level changed spans for paired changed lines
 - Side-by-side and unified result modes
 - Ignore case / whitespace options, hide unchanged lines
-- Import text-based files via Android document picker (`file_picker`); works with files accessible from emulator including host-shared folders
+- Import text-based files and extract selectable text from PDFs via Android document picker (`file_picker`); scanned PDFs requiring OCR are not supported yet
 - Automatically save comparisons to local history (SQLite via sqflite), delete history, reopen saved entries
-- Merge changed text by choosing Original or Revised, copy/export text
+- Merge changed text by choosing Original or Revised, copy/share results, and export a `.txt` diff through Android's Save As dialog
 - Required email/password registration and sign-in against API; no Google login
 - Free and Pro ($10/month) plan UI and Google Play Billing wiring scaffold
 - Node/TypeScript REST API, JWT auth, PostgreSQL/Prisma schema, health, account, comparison history sync endpoints
@@ -32,11 +32,11 @@ Google Play product ID, Play Console subscription product, signing, server secre
 4. `flutter run`
 
 ## Files from your computer
-The app uses Android's system picker through `file_picker`. On an emulator, files can be selected from the emulator's Downloads or shared locations. To move PC files into emulator storage, use Android Studio Device Explorer, emulator drag-and-drop, or the emulator's shared folder. The app does not directly browse the host PC's filesystem (Android sandbox limitation).
+The app uses Android's system picker through `file_picker`. It imports text files and extracts selectable text from PDFs locally; scanned PDFs that require OCR are not supported yet. On an emulator, files can be selected from the emulator's Downloads or shared locations. To move PC files into emulator storage, drag a file onto the running emulator or use Android Studio Device Explorer, then use Import in DiffMate and select the file from Downloads. The app cannot directly browse the host PC's filesystem (Android sandbox limitation).
 
 ## Free vs Pro
-- Free: local comparisons, import text files, line/word differences, options, local history, merge, copy/export.
-- Pro ($10/month planned): advanced document/image/spreadsheet comparison and future cloud sync/AI features. Core text comparison remains free.
+- Free: local text comparisons, import text files and selectable PDF text, line/word differences, options, local history, merge, copy/export.
+- Pro ($10/month planned): Word/Excel/image comparison, PDF OCR, and future cloud sync/AI features. Core text comparison remains free.
 - Billing product ID placeholder: `diffmate_pro_monthly`. Create it in Play Console and update `mobile/lib/core/config/app_config.dart`.
 
 ## API security notes

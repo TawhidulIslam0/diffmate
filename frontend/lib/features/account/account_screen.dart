@@ -66,7 +66,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const Text(
-                      'Text comparisons · Local history · Import · Export',
+                      'Text and PDF text comparisons · Local history · Import · Export',
                     ),
                     const Divider(height: 24),
                     const Text(
@@ -74,7 +74,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const Text(
-                      'Planned advanced documents, images, spreadsheets, cloud sync and AI tools',
+                      'Planned Word/Excel/image comparisons, PDF OCR, cloud sync and AI tools',
                     ),
                     const SizedBox(height: 12),
                     const Text(

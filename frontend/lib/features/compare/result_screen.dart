@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
@@ -214,6 +217,31 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
+  Future<void> _export() async {
+    final timestamp =
+        DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first;
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: 'Export comparison',
+        fileName: 'diffmate-comparison-$timestamp.txt',
+        type: FileType.custom,
+        allowedExtensions: const ['txt'],
+        bytes: Uint8List.fromList(utf8.encode(_plain())),
+      );
+      if (path != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Comparison exported as a text file')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not export comparison: $error')),
+        );
+      }
+    }
+  }
+
   Future<void> _merge(bool useRevised) async {
     final merged = useRevised ? widget.revised : widget.original;
     await Clipboard.setData(ClipboardData(text: merged));
@@ -385,6 +413,10 @@ class _ResultScreenState extends State<ResultScreen> {
         appBar: AppBar(title: const Text('Comparison results'), actions: [
           IconButton(
               onPressed: _copy, tooltip: 'Copy', icon: const Icon(Icons.copy)),
+          IconButton(
+              onPressed: _export,
+              tooltip: 'Export as text file',
+              icon: const Icon(Icons.file_download_outlined)),
           IconButton(
               onPressed: () =>
                   Share.share(_plain(), subject: 'DiffMate comparison'),

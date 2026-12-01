@@ -3,7 +3,7 @@ description: Local-first text and file comparison utility.
 publish_to: none
 version: 1.0.0+1
 environment:
-  sdk: ">=3.4.0 <4.0.0"
+  sdk: ">=3.7.0 <4.0.0"
 dependencies:
   flutter:
     sdk: flutter
@@ -18,6 +18,7 @@ dependencies:
   http: ^1.3.0
   in_app_purchase: ^3.2.1
   intl: ^0.19.0
+  pdfrx: 1.3.5
 dev_dependencies:
   flutter_test:
     sdk: flutter

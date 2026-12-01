@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 
 import '../../core/services/diff_service.dart';
@@ -48,8 +47,7 @@ class _CompareScreenState extends State<CompareScreen> {
   }
 
   Future<void> _compare() async {
-    if (_original.text.trim().isEmpty &&
-        _revised.text.trim().isEmpty) {
+    if (_original.text.trim().isEmpty && _revised.text.trim().isEmpty) {
       _message('Enter or import text on either side first.');
       return;
     }
@@ -66,13 +64,14 @@ class _CompareScreenState extends State<CompareScreen> {
 
       await Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (_) => ResultScreen(
-            original: _original.text,
-            revised: _revised.text,
-            lines: changes,
-            ignoreCase: _ignoreCase,
-            ignoreWhitespace: _ignoreWhitespace,
-          ),
+          builder:
+              (_) => ResultScreen(
+                original: _original.text,
+                revised: _revised.text,
+                lines: changes,
+                ignoreCase: _ignoreCase,
+                ignoreWhitespace: _ignoreWhitespace,
+              ),
         ),
       );
     } catch (error) {
@@ -81,7 +80,6 @@ class _CompareScreenState extends State<CompareScreen> {
       _message('Comparison failed: $error');
     }
   }
-
 
   void _swap() {
     final originalText = _original.text;
@@ -106,12 +104,32 @@ class _CompareScreenState extends State<CompareScreen> {
     });
   }
 
+  void _showComputerImportHelp() {
+    showDialog<void>(
+      context: context,
+      builder:
+          (context) => AlertDialog(
+            title: const Text('Import a file from your computer'),
+            content: const Text(
+              'The Android emulator cannot browse your computer directly. '
+              'Drag the file onto the running emulator to copy it to the emulator, '
+              'then tap the upload icon and choose the file from Downloads. '
+              'You can also copy the file to the emulator with Android Studio '
+              'Device Explorer.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Got it'),
+              ),
+            ],
+          ),
+    );
+  }
+
   void _message(String value) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(value),
-        behavior: SnackBarBehavior.floating,
-      ),
+      SnackBar(content: Text(value), behavior: SnackBarBehavior.floating),
     );
   }
 
@@ -137,7 +155,7 @@ class _CompareScreenState extends State<CompareScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Import text file',
+              tooltip: 'Import text or PDF file',
               onPressed: () => _pick(left),
               icon: const Icon(Icons.upload_file),
             ),
@@ -167,9 +185,7 @@ class _CompareScreenState extends State<CompareScreen> {
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .outlineVariant,
+                  color: Theme.of(context).colorScheme.outlineVariant,
                 ),
               ),
             ),
@@ -203,9 +219,7 @@ class _CompareScreenState extends State<CompareScreen> {
                       Text(
                         'Compare text, files, and changes',
                         style: TextStyle(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .onSurfaceVariant,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -215,6 +229,11 @@ class _CompareScreenState extends State<CompareScreen> {
                   onPressed: _swap,
                   tooltip: 'Swap inputs',
                   icon: const Icon(Icons.swap_horiz),
+                ),
+                IconButton(
+                  onPressed: _showComputerImportHelp,
+                  tooltip: 'Import from your computer',
+                  icon: const Icon(Icons.help_outline),
                 ),
               ],
             ),
