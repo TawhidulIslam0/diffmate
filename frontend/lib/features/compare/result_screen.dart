@@ -3,7 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../core/models/diff_line.dart';
 import '../../core/models/comparison_record.dart';
+import '../../core/services/diff_service.dart';
 import '../../core/services/local_database.dart';
+
+class _SideBySideRow {
+  const _SideBySideRow({this.original, this.revised});
+
+  final DiffLine? original;
+  final DiffLine? revised;
+
+  bool get isUnchanged =>
+      original?.kind == DiffKind.unchanged &&
+      revised?.kind == DiffKind.unchanged;
+}
 
 class ResultScreen extends StatefulWidget {
   const ResultScreen(
@@ -23,22 +35,134 @@ class ResultScreen extends StatefulWidget {
 }
 
 class _ResultScreenState extends State<ResultScreen> {
+  final DiffService _diff = DiffService();
+  late final Map<DiffLine, List<DiffSegment>> _lineSegments;
+  late final int _added;
+  late final int _removed;
   bool _unified = true;
   bool _hideUnchanged = false;
 
   @override
   void initState() {
     super.initState();
+    _indexWordDiff();
     if (widget.saveToHistory) _saveToHistory();
   }
 
   List<DiffLine> get _visible => _hideUnchanged
       ? widget.lines.where((line) => line.kind != DiffKind.unchanged).toList()
       : widget.lines;
-  int get _added =>
-      widget.lines.where((line) => line.kind == DiffKind.added).length;
-  int get _removed =>
-      widget.lines.where((line) => line.kind == DiffKind.removed).length;
+
+  void _indexWordDiff() {
+    final lineSegments = <DiffLine, List<DiffSegment>>{};
+    var added = 0;
+    var removed = 0;
+    for (final row in _sideBySideRows) {
+      final segments = _segmentsForPair(row.original, row.revised);
+      if (row.original != null) lineSegments[row.original!] = segments;
+      if (row.revised != null) lineSegments[row.revised!] = segments;
+      for (final segment in segments) {
+        if (segment.kind == DiffKind.added &&
+            segment.revisedText.trim().isNotEmpty) {
+          added++;
+        } else if (segment.kind == DiffKind.removed &&
+            segment.originalText.trim().isNotEmpty) {
+          removed++;
+        }
+      }
+    }
+    _lineSegments = lineSegments;
+    _added = added;
+    _removed = removed;
+  }
+
+  List<DiffSegment> _segmentsForPair(DiffLine? original, DiffLine? revised) =>
+      _diff.compareWords(
+        original?.text ?? '',
+        revised?.text ?? '',
+        ignoreCase: widget.ignoreCase,
+        ignoreWhitespace: widget.ignoreWhitespace,
+      );
+
+  List<DiffSegment> _segmentsForLine(DiffLine line) {
+    return _lineSegments[line] ??
+        _segmentsForPair(
+          line.kind == DiffKind.removed ? line : null,
+          line.kind == DiffKind.added ? line : null,
+        );
+  }
+
+  Color _wordHighlightColor(DiffKind kind, BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (kind == DiffKind.removed) {
+      return dark ? const Color(0xFF9A4144) : const Color(0xFFFFB8B8);
+    }
+    return dark ? const Color(0xFF23794C) : const Color(0xFFACE5BE);
+  }
+
+  TextSpan _highlightedText(
+    List<DiffSegment> segments, {
+    required bool original,
+  }) {
+    return TextSpan(
+      children: [
+        for (final segment in segments)
+          if ((original ? segment.originalText : segment.revisedText)
+              .isNotEmpty)
+            TextSpan(
+              text: original ? segment.originalText : segment.revisedText,
+              style: segment.kind == DiffKind.unchanged
+                  ? null
+                  : TextStyle(
+                      backgroundColor:
+                          _wordHighlightColor(segment.kind, context),
+                      fontWeight: FontWeight.w700,
+                    ),
+            ),
+      ],
+    );
+  }
+
+  List<_SideBySideRow> get _sideBySideRows {
+    final rows = <_SideBySideRow>[];
+    var index = 0;
+    while (index < widget.lines.length) {
+      final line = widget.lines[index];
+      if (line.kind == DiffKind.unchanged) {
+        if (!_hideUnchanged) {
+          rows.add(_SideBySideRow(original: line, revised: line));
+        }
+        index++;
+        continue;
+      }
+
+      final removed = <DiffLine>[];
+      final added = <DiffLine>[];
+      while (index < widget.lines.length &&
+          widget.lines[index].kind != DiffKind.unchanged) {
+        final changedLine = widget.lines[index];
+        if (changedLine.kind == DiffKind.removed) {
+          removed.add(changedLine);
+        } else if (changedLine.kind == DiffKind.added) {
+          added.add(changedLine);
+        } else {
+          removed.add(changedLine);
+          added.add(changedLine);
+        }
+        index++;
+      }
+
+      final rowCount =
+          removed.length > added.length ? removed.length : added.length;
+      for (var row = 0; row < rowCount; row++) {
+        rows.add(_SideBySideRow(
+          original: row < removed.length ? removed[row] : null,
+          revised: row < added.length ? added[row] : null,
+        ));
+      }
+    }
+    return rows;
+  }
 
   Color _color(DiffKind kind, BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -100,25 +224,160 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
-  Widget _row(DiffLine line, int index) => Container(
-        color: _color(line.kind, context),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          SizedBox(
-              width: 24,
-              child: Text(
-                  line.kind == DiffKind.added
-                      ? '+'
-                      : line.kind == DiffKind.removed
-                          ? '−'
-                          : ' ',
-                  style: const TextStyle(fontFamily: 'monospace'))),
-          Expanded(
-              child: SelectableText(line.text.isEmpty ? ' ' : line.text,
-                  style: const TextStyle(
-                      fontFamily: 'monospace', fontSize: 12.5))),
-        ]),
+  Widget _row(DiffLine line, int index) {
+    final original = line.kind == DiffKind.removed;
+    final segments = _segmentsForLine(line);
+    return Container(
+      color: _color(line.kind, context),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+          width: 36,
+          child: Text(
+            '${line.originalLine ?? line.revisedLine ?? ''}',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+              fontFamily: 'monospace',
+              fontSize: 11,
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 20,
+          child: Text(
+            line.kind == DiffKind.added
+                ? '+'
+                : line.kind == DiffKind.removed
+                    ? '−'
+                    : ' ',
+            style: const TextStyle(fontFamily: 'monospace'),
+          ),
+        ),
+        Expanded(
+          child: SelectableText.rich(
+            _highlightedText(segments, original: original),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _paneHeader(String title, int lineCount) => Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Text(
+            '$title  ·  $lineCount lines',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+          ),
+        ),
       );
+
+  Widget _sideBySideCell(
+    DiffLine? line, {
+    required bool original,
+    required List<DiffSegment> segments,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final lineNumber = line == null
+        ? null
+        : original
+            ? line.originalLine
+            : line.revisedLine;
+    final marker = line == null
+        ? ''
+        : line.kind == DiffKind.added
+            ? '+'
+            : line.kind == DiffKind.removed
+                ? '−'
+                : ' ';
+    return Expanded(
+      child: Container(
+        color: line == null ? colorScheme.surface : _color(line.kind, context),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 26,
+              child: Text(
+                lineNumber?.toString() ?? '',
+                style: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                  fontFamily: 'monospace',
+                  fontSize: 10,
+                ),
+              ),
+            ),
+            SizedBox(
+              width: 14,
+              child: Text(
+                marker,
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              ),
+            ),
+            Expanded(
+              child: SelectableText.rich(
+                _highlightedText(segments, original: original),
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSideBySide() {
+    final originalLineCount = widget.original.split('\n').length;
+    final revisedLineCount = widget.revised.split('\n').length;
+    final rows = _sideBySideRows;
+    final headerColor = Theme.of(context).colorScheme.surfaceContainerHighest;
+
+    return Column(
+      children: [
+        Container(
+          color: headerColor,
+          child: Row(
+            children: [
+              _paneHeader('Original', originalLineCount),
+              const VerticalDivider(width: 1, thickness: 1),
+              _paneHeader('Revised', revisedLineCount),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView.builder(
+            itemCount: rows.length,
+            itemBuilder: (context, index) {
+              final row = rows[index];
+              final segments = _segmentsForPair(row.original, row.revised);
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _sideBySideCell(
+                      row.original,
+                      original: true,
+                      segments: segments,
+                    ),
+                    const VerticalDivider(width: 1, thickness: 1),
+                    _sideBySideCell(
+                      row.revised,
+                      original: false,
+                      segments: segments,
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -133,75 +392,118 @@ class _ResultScreenState extends State<ResultScreen> {
               icon: const Icon(Icons.share)),
         ]),
         body: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(children: [
-              Row(children: [
-                Expanded(
-                    child: Text('$_added added  ·  $_removed removed',
-                        style: const TextStyle(fontWeight: FontWeight.w600))),
-                Switch(
-                    value: _hideUnchanged,
-                    onChanged: (v) => setState(() => _hideUnchanged = v)),
-                const Text('Hide same')
-              ]),
-              SegmentedButton<bool>(segments: const [
-                ButtonSegment(value: true, label: Text('Unified')),
-                ButtonSegment(value: false, label: Text('Side-by-side'))
-              ], selected: {
-                _unified
-              }, onSelectionChanged: (v) => setState(() => _unified = v.first)),
-              const SizedBox(height: 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: Column(
+            children: [
+              Card(
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          children: [
+                            Chip(
+                              avatar: const Icon(
+                                Icons.add_circle_outline,
+                                size: 18,
+                              ),
+                              label: Text('$_added added'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            Chip(
+                              avatar: const Icon(
+                                Icons.remove_circle_outline,
+                                size: 18,
+                              ),
+                              label: Text('$_removed removed'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        message: 'Hide unchanged lines',
+                        child: FilterChip(
+                          label: const Text('Hide same'),
+                          selected: _hideUnchanged,
+                          onSelected: (value) =>
+                              setState(() => _hideUnchanged = value),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.view_agenda_outlined),
+                    label: Text('Unified'),
+                  ),
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.view_column_outlined),
+                    label: Text('Side-by-side'),
+                  ),
+                ],
+                selected: {_unified},
+                onSelectionChanged: (value) =>
+                    setState(() => _unified = value.first),
+              ),
+              const SizedBox(height: 10),
               Expanded(
-                  child: _unified
-                      ? ListView.builder(
-                          itemCount: _visible.length,
-                          itemBuilder: (context, index) =>
-                              _row(_visible[index], index))
-                      : Row(children: [
-                          Expanded(
-                              child: ListView(
-                                  children: widget.original
-                                      .split('\n')
-                                      .map((t) => Container(
-                                          padding: const EdgeInsets.all(6),
-                                          child: SelectableText(t,
-                                              style: const TextStyle(
-                                                  fontFamily: 'monospace',
-                                                  fontSize: 12))))
-                                      .toList())),
-                          const VerticalDivider(),
-                          Expanded(
-                              child: ListView(
-                                  children: widget.revised
-                                      .split('\n')
-                                      .map((t) => Container(
-                                          padding: const EdgeInsets.all(6),
-                                          child: SelectableText(t,
-                                              style: const TextStyle(
-                                                  fontFamily: 'monospace',
-                                                  fontSize: 12))))
-                                      .toList()))
-                        ])),
-              const SizedBox(height: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: Border.all(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: _unified
+                        ? ListView.builder(
+                            itemCount: _visible.length,
+                            itemBuilder: (context, index) =>
+                                _row(_visible[index], index),
+                          )
+                        : _buildSideBySide(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: () => _merge(false),
-                      icon: const Icon(Icons.merge),
+                      icon: const Icon(Icons.undo),
                       label: const Text('Use Original'),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: FilledButton.icon(
                       onPressed: () => _merge(true),
-                      icon: const Icon(Icons.merge),
+                      icon: const Icon(Icons.redo),
                       label: const Text('Use Revised'),
                     ),
                   ),
                 ],
               ),
-            ])));
+            ],
+          ),
+        ));
   }
 }
