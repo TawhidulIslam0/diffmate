@@ -1,40 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import '../../core/config/app_config.dart';
-import '../../core/services/auth_service.dart';
 import '../../core/services/billing_service.dart';
-import '../auth/auth_screen.dart';
 
 class AccountScreen extends StatefulWidget {
-  const AccountScreen({super.key});
+  const AccountScreen({
+    super.key,
+    required this.email,
+    required this.onSignOut,
+  });
+
+  final String email;
+  final Future<void> Function() onSignOut;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
 }
 
 class _AccountScreenState extends State<AccountScreen> {
-  final _auth = AuthService();
   final _billing = BillingService();
-  bool _signedIn = false;
-  String _email = '';
 
   @override
   void initState() {
     super.initState();
-    _restore();
     _billing.listen((purchase) {
       if (purchase.status == PurchaseStatus.purchased ||
           purchase.status == PurchaseStatus.restored) {
         /* server verification required before granting Pro */
       }
     });
-  }
-
-  Future<void> _restore() async {
-    final token = await _auth.restoreToken();
-    if (mounted) {
-      setState(() => _signedIn = token != null);
-    }
   }
 
   @override
@@ -45,7 +39,7 @@ class _AccountScreenState extends State<AccountScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Account')),
+        appBar: AppBar(title: const Text('Profile')),
         body: ListView(
           padding: const EdgeInsets.all(18),
           children: [
@@ -83,10 +77,9 @@ class _AccountScreenState extends State<AccountScreen> {
                       'Planned advanced documents, images, spreadsheets, cloud sync and AI tools',
                     ),
                     const SizedBox(height: 12),
-                    // ignore: prefer_const_constructors
-                    Text(
+                    const Text(
                       AppConfig.proMonthlyPriceLabel,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 25,
                         fontWeight: FontWeight.bold,
                       ),
@@ -114,16 +107,12 @@ class _AccountScreenState extends State<AccountScreen> {
             const SizedBox(height: 14),
             Card(
               child: ListTile(
-                leading: Icon(
-                  _signedIn ? Icons.verified_user : Icons.account_circle_outlined,
-                ),
-                title: Text(_signedIn ? 'Signed in' : 'Email account'),
-                subtitle: Text(
-                  _signedIn ? _email : 'Sign in to enable account features',
-                ),
+                leading: const Icon(Icons.account_circle_outlined),
+                title: const Text('Profile'),
+                subtitle: Text(widget.email),
                 trailing: TextButton(
-                  onPressed: _signedIn ? _logout : _openAuth,
-                  child: Text(_signedIn ? 'Sign out' : 'Sign in'),
+                  onPressed: _signOut,
+                  child: const Text('Sign out'),
                 ),
               ),
             ),
@@ -148,30 +137,20 @@ class _AccountScreenState extends State<AccountScreen> {
         return;
       }
       await _billing.buy(product);
-    } catch (e) {
-      if (mounted) _show('Billing error: $e');
+    } catch (error) {
+      if (mounted) _show('Billing error: $error');
+    }
+  }
+
+  Future<void> _signOut() async {
+    try {
+      await widget.onSignOut();
+    } catch (error) {
+      if (mounted) _show('Could not sign out: $error');
     }
   }
 
   void _show(String message) => ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
-
-  Future<void> _openAuth() async {
-    final result = await Navigator.push<bool>(
-      context,
-      MaterialPageRoute(builder: (_) => const AuthScreen()),
-    );
-    if (result == true && mounted) {
-      setState(() {
-        _signedIn = true;
-        _email = '';
-      });
-    }
-  }
-
-  Future<void> _logout() async {
-    await _auth.signOut();
-    if (mounted) setState(() => _signedIn = false);
-  }
 }

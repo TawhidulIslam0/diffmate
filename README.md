@@ -1,6 +1,6 @@
 # DiffMate — Android text & file comparison utility
 
-DiffMate is a local-first Flutter Android app with an optional Node.js API. Version 1 focuses on a usable text comparison workflow: compare text, import text files from your computer/emulator, view line changes, edit/recompare, swap inputs, merge, copy/export, save local history, sign in, and see Free/Pro billing plans.
+DiffMate is a local-first Flutter Android app with a Node.js API for required email/password sign-in. Version 1 focuses on a usable text comparison workflow: compare text, import text files from your computer/emulator, view line changes, edit/recompare, swap inputs, merge, copy/export, automatically save local history, and see Free/Pro billing plans.
 
 ## Features implemented in this starter
 - Flutter/Dart Android client organized by feature and shared layers
@@ -8,9 +8,9 @@ DiffMate is a local-first Flutter Android app with an optional Node.js API. Vers
 - Side-by-side and unified result modes
 - Ignore case / whitespace options, hide unchanged lines
 - Import text-based files via Android document picker (`file_picker`); works with files accessible from emulator including host-shared folders
-- Save local comparison history (SQLite via sqflite), delete history, reopen saved entries
+- Automatically save comparisons to local history (SQLite via sqflite), delete history, reopen saved entries
 - Merge changed text by choosing Original or Revised, copy/export text
-- Email/password registration and sign-in against API; no Google login
+- Required email/password registration and sign-in against API; no Google login
 - Free and Pro ($10/month) plan UI and Google Play Billing wiring scaffold
 - Node/TypeScript REST API, JWT auth, PostgreSQL/Prisma schema, health, account, comparison history sync endpoints
 

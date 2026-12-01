@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'features/home/home_screen.dart';
+import 'features/auth/auth_gate.dart';
 
 class DiffMateApp extends StatelessWidget {
   const DiffMateApp({super.key});
@@ -22,7 +22,7 @@ class DiffMateApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: const AuthGate(),
     );
   }
 }
