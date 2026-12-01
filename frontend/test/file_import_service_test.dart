@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:diffmate/core/services/file_import_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,7 @@ void main() {
     expect(imported?.content, contents);
     expect(picker.requestedWithData, isTrue);
     expect(picker.requestedExtensions, contains('pdf'));
+    expect(picker.requestedExtensions, contains('docx'));
   });
 
   test('extracts PDF text instead of decoding PDF bytes as UTF-8', () async {
@@ -64,6 +66,58 @@ void main() {
       ),
     );
   });
+
+  test('extracts paragraphs and tabs from a DOCX document', () async {
+    final bytes = _docxWithText();
+    final picker = _MemoryFilePicker(
+      PlatformFile(name: 'report.docx', size: bytes.length, bytes: bytes),
+    );
+
+    final imported = await FileImportService(picker: picker).pickTextFile();
+
+    expect(imported?.name, 'report.docx');
+    expect(imported?.content, 'First paragraph\nSecond\tparagraph');
+  });
+
+  test('explains when a Word document has no extractable text', () async {
+    final bytes = Uint8List.fromList([0x50, 0x4b]);
+    final picker = _MemoryFilePicker(
+      PlatformFile(name: 'empty.DOCX', size: bytes.length, bytes: bytes),
+    );
+
+    await expectLater(
+      FileImportService(
+        picker: picker,
+        docxTextExtractor: (_, __) async => '  ',
+      ).pickTextFile(),
+      throwsA(
+        isA<DocxImportException>().having(
+          (error) => error.message,
+          'message',
+          contains('contains no extractable text'),
+        ),
+      ),
+    );
+  });
+}
+
+Uint8List _docxWithText() {
+  const xml = '''
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>First paragraph</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Second</w:t><w:tab/><w:t>paragraph</w:t></w:r></w:p>
+  </w:body>
+</w:document>
+''';
+  final documentXml = utf8.encode(xml);
+  final archive =
+      Archive()..addFile(
+        ArchiveFile('word/document.xml', documentXml.length, documentXml),
+      );
+  final encoded = ZipEncoder().encode(archive);
+  if (encoded == null) throw StateError('Could not encode test DOCX archive.');
+  return Uint8List.fromList(encoded);
 }
 
 class _MemoryFilePicker extends FilePicker {

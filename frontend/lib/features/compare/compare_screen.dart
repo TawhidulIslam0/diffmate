@@ -155,7 +155,7 @@ class _CompareScreenState extends State<CompareScreen> {
               ),
             ),
             IconButton(
-              tooltip: 'Import text or PDF file',
+              tooltip: 'Import text, PDF, or Word (.docx) file',
               onPressed: () => _pick(left),
               icon: const Icon(Icons.upload_file),
             ),

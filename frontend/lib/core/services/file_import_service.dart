@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:pdfrx/pdfrx.dart';
+import 'package:xml/xml.dart';
 
 class ImportedText {
   const ImportedText({required this.name, required this.content});
@@ -12,6 +14,8 @@ class ImportedText {
 }
 
 typedef PdfTextExtractor =
+    Future<String> Function(Uint8List bytes, String name);
+typedef DocxTextExtractor =
     Future<String> Function(Uint8List bytes, String name);
 
 class PdfImportException implements Exception {
@@ -23,13 +27,27 @@ class PdfImportException implements Exception {
   String toString() => message;
 }
 
+class DocxImportException implements Exception {
+  const DocxImportException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 class FileImportService {
-  FileImportService({FilePicker? picker, PdfTextExtractor? pdfTextExtractor})
-    : _picker = picker ?? FilePicker.platform,
-      _pdfTextExtractor = pdfTextExtractor ?? _extractPdfText;
+  FileImportService({
+    FilePicker? picker,
+    PdfTextExtractor? pdfTextExtractor,
+    DocxTextExtractor? docxTextExtractor,
+  }) : _picker = picker ?? FilePicker.platform,
+       _pdfTextExtractor = pdfTextExtractor ?? _extractPdfText,
+       _docxTextExtractor = docxTextExtractor ?? _extractDocxText;
 
   final FilePicker _picker;
   final PdfTextExtractor _pdfTextExtractor;
+  final DocxTextExtractor _docxTextExtractor;
 
   Future<ImportedText?> pickTextFile() async {
     final selection = await _picker.pickFiles(
@@ -51,6 +69,7 @@ class FileImportService {
         'dart',
         'css',
         'pdf',
+        'docx',
       ],
       withData: true,
     );
@@ -62,15 +81,24 @@ class FileImportService {
     if (bytes == null) return null;
 
     final isPdf = file.name.toLowerCase().endsWith('.pdf');
-    final content =
-        isPdf
-            ? await _pdfTextExtractor(bytes, file.name)
-            : utf8.decode(bytes, allowMalformed: true);
+    final isDocx = file.name.toLowerCase().endsWith('.docx');
+    final content = switch ((isPdf, isDocx)) {
+      (true, _) => await _pdfTextExtractor(bytes, file.name),
+      (_, true) => await _docxTextExtractor(bytes, file.name),
+      _ => utf8.decode(bytes, allowMalformed: true),
+    };
 
     if (isPdf && content.trim().isEmpty) {
       throw const PdfImportException(
         'This PDF contains no selectable text. Scanned PDFs require OCR, '
         'which is not supported yet.',
+      );
+    }
+
+    if (isDocx && content.trim().isEmpty) {
+      throw const DocxImportException(
+        'This Word document contains no extractable text. '
+        'Only text in .docx files is supported.',
       );
     }
 
@@ -100,5 +128,59 @@ class FileImportService {
     } finally {
       await document.dispose();
     }
+  }
+
+  static const _wordProcessingMlNamespace =
+      'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+  static Future<String> _extractDocxText(Uint8List bytes, String name) async {
+    try {
+      final archive = ZipDecoder().decodeBytes(bytes);
+      final documentFile = archive.findFile('word/document.xml');
+      if (documentFile == null || documentFile.content is! List<int>) {
+        throw const DocxImportException(
+          'Could not find Word document content in this .docx file.',
+        );
+      }
+
+      final xml = utf8.decode(documentFile.content as List<int>);
+      final document = XmlDocument.parse(xml);
+      final paragraphs =
+          document.rootElement.descendants
+              .whereType<XmlElement>()
+              .where(
+                (element) =>
+                    element.name.local == 'p' &&
+                    element.name.namespaceUri == _wordProcessingMlNamespace,
+              )
+              .map(_extractParagraphText)
+              .toList();
+      return paragraphs.join('\n').trim();
+    } on DocxImportException {
+      rethrow;
+    } catch (error) {
+      throw DocxImportException(
+        'Could not read "$name". Make sure it is a valid, unencrypted '
+        '.docx file. Details: $error',
+      );
+    }
+  }
+
+  static String _extractParagraphText(XmlElement paragraph) {
+    final text = StringBuffer();
+    for (final element in paragraph.descendants.whereType<XmlElement>()) {
+      if (element.name.namespaceUri != _wordProcessingMlNamespace) continue;
+
+      switch (element.name.local) {
+        case 't':
+          text.write(element.innerText);
+        case 'tab':
+          text.write('\t');
+        case 'br':
+        case 'cr':
+          text.write('\n');
+      }
+    }
+    return text.toString();
   }
 }
