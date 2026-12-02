@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/services/diff_service.dart';
 import '../../core/services/file_import_service.dart';
+import 'image_compare_panel.dart';
 import 'result_screen.dart';
 
 class CompareScreen extends StatefulWidget {
@@ -20,6 +21,7 @@ class _CompareScreenState extends State<CompareScreen> {
 
   bool _ignoreCase = false;
   bool _ignoreWhitespace = false;
+  bool _imageMode = false;
 
   String _leftName = 'Original';
   String _rightName = 'Changed';
@@ -195,6 +197,104 @@ class _CompareScreenState extends State<CompareScreen> {
     );
   }
 
+  Widget _textComparePanel() {
+    return Column(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 600;
+
+              if (isWide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: _editor(
+                        label: _leftName,
+                        controller: _original,
+                        left: true,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _editor(
+                        label: _rightName,
+                        controller: _revised,
+                        left: false,
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _editor(
+                      label: _leftName,
+                      controller: _original,
+                      left: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: _editor(
+                      label: _rightName,
+                      controller: _revised,
+                      left: false,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          alignment: WrapAlignment.center,
+          children: [
+            FilterChip(
+              label: const Text('Ignore case'),
+              selected: _ignoreCase,
+              onSelected: (value) {
+                setState(() {
+                  _ignoreCase = value;
+                });
+              },
+            ),
+            FilterChip(
+              label: const Text('Ignore whitespace'),
+              selected: _ignoreWhitespace,
+              onSelected: (value) {
+                setState(() {
+                  _ignoreWhitespace = value;
+                });
+              },
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton.icon(
+            onPressed: _compare,
+            icon: const Icon(Icons.compare_arrows),
+            label: const Text('Find differences'),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: _clear,
+          icon: const Icon(Icons.clear),
+          label: const Text('Clear'),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -202,7 +302,6 @@ class _CompareScreenState extends State<CompareScreen> {
         padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
         child: Column(
           children: [
-            // Header
             Row(
               children: [
                 Expanded(
@@ -217,7 +316,7 @@ class _CompareScreenState extends State<CompareScreen> {
                         ),
                       ),
                       Text(
-                        'Compare text, files, and changes',
+                        'Compare text, documents, and images',
                         style: TextStyle(
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
@@ -225,11 +324,12 @@ class _CompareScreenState extends State<CompareScreen> {
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: _swap,
-                  tooltip: 'Swap inputs',
-                  icon: const Icon(Icons.swap_horiz),
-                ),
+                if (!_imageMode)
+                  IconButton(
+                    onPressed: _swap,
+                    tooltip: 'Swap inputs',
+                    icon: const Icon(Icons.swap_horiz),
+                  ),
                 IconButton(
                   onPressed: _showComputerImportHelp,
                   tooltip: 'Import from your computer',
@@ -239,107 +339,28 @@ class _CompareScreenState extends State<CompareScreen> {
             ),
 
             const SizedBox(height: 14),
-
-            // Text Editors
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final isWide = constraints.maxWidth >= 600;
-
-                  if (isWide) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(
-                          child: _editor(
-                            label: _leftName,
-                            controller: _original,
-                            left: true,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _editor(
-                            label: _rightName,
-                            controller: _revised,
-                            left: false,
-                          ),
-                        ),
-                      ],
-                    );
-                  }
-
-                  // Stack editors vertically on smaller screens.
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Expanded(
-                        child: _editor(
-                          label: _leftName,
-                          controller: _original,
-                          left: true,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Expanded(
-                        child: _editor(
-                          label: _rightName,
-                          controller: _revised,
-                          left: false,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            // Comparison Options
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              alignment: WrapAlignment.center,
-              children: [
-                FilterChip(
-                  label: const Text('Ignore case'),
-                  selected: _ignoreCase,
-                  onSelected: (value) {
-                    setState(() {
-                      _ignoreCase = value;
-                    });
-                  },
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment<bool>(
+                  value: false,
+                  icon: Icon(Icons.text_fields),
+                  label: Text('Text & files'),
                 ),
-                FilterChip(
-                  label: const Text('Ignore whitespace'),
-                  selected: _ignoreWhitespace,
-                  onSelected: (value) {
-                    setState(() {
-                      _ignoreWhitespace = value;
-                    });
-                  },
+                ButtonSegment<bool>(
+                  value: true,
+                  icon: Icon(Icons.image_outlined),
+                  label: Text('Images'),
                 ),
               ],
+              selected: {_imageMode},
+              onSelectionChanged: (selection) {
+                setState(() => _imageMode = selection.first);
+              },
             ),
-
-            const SizedBox(height: 8),
-
-            // Compare Button
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _compare,
-                icon: const Icon(Icons.compare_arrows),
-                label: const Text('Find differences'),
-              ),
-            ),
-
-            // Clear Button
-            TextButton.icon(
-              onPressed: _clear,
-              icon: const Icon(Icons.clear),
-              label: const Text('Clear'),
+            const SizedBox(height: 12),
+            Expanded(
+              child:
+                  _imageMode ? const ImageComparePanel() : _textComparePanel(),
             ),
           ],
         ),
