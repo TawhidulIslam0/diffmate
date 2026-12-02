@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import '../../core/services/diff_service.dart';
 import '../../core/services/file_import_service.dart';
 import 'image_compare_panel.dart';
+import 'ocr_compare_panel.dart';
 import 'result_screen.dart';
+
+enum _CompareMode { text, images, ocr }
 
 class CompareScreen extends StatefulWidget {
   const CompareScreen({super.key});
@@ -21,7 +24,7 @@ class _CompareScreenState extends State<CompareScreen> {
 
   bool _ignoreCase = false;
   bool _ignoreWhitespace = false;
-  bool _imageMode = false;
+  _CompareMode _mode = _CompareMode.text;
 
   String _leftName = 'Original';
   String _rightName = 'Changed';
@@ -324,7 +327,7 @@ class _CompareScreenState extends State<CompareScreen> {
                     ],
                   ),
                 ),
-                if (!_imageMode)
+                if (_mode != _CompareMode.images)
                   IconButton(
                     onPressed: _swap,
                     tooltip: 'Swap inputs',
@@ -339,28 +342,36 @@ class _CompareScreenState extends State<CompareScreen> {
             ),
 
             const SizedBox(height: 14),
-            SegmentedButton<bool>(
+            SegmentedButton<_CompareMode>(
               segments: const [
-                ButtonSegment<bool>(
-                  value: false,
+                ButtonSegment<_CompareMode>(
+                  value: _CompareMode.text,
                   icon: Icon(Icons.text_fields),
-                  label: Text('Text & files'),
+                  label: Text('Text'),
                 ),
-                ButtonSegment<bool>(
-                  value: true,
+                ButtonSegment<_CompareMode>(
+                  value: _CompareMode.images,
                   icon: Icon(Icons.image_outlined),
                   label: Text('Images'),
                 ),
+                ButtonSegment<_CompareMode>(
+                  value: _CompareMode.ocr,
+                  icon: Icon(Icons.document_scanner_outlined),
+                  label: Text('OCR'),
+                ),
               ],
-              selected: {_imageMode},
+              selected: {_mode},
               onSelectionChanged: (selection) {
-                setState(() => _imageMode = selection.first);
+                setState(() => _mode = selection.first);
               },
             ),
             const SizedBox(height: 12),
             Expanded(
-              child:
-                  _imageMode ? const ImageComparePanel() : _textComparePanel(),
+              child: switch (_mode) {
+                _CompareMode.text => _textComparePanel(),
+                _CompareMode.images => const ImageComparePanel(),
+                _CompareMode.ocr => const OcrComparePanel(),
+              },
             ),
           ],
         ),

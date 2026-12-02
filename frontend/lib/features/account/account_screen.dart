@@ -66,14 +66,14 @@ class _AccountScreenState extends State<AccountScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const Text(
-                      'Text, PDF, Word, Excel and image comparisons · Local history · Import · Export',
+                      'Text, PDF, Word, Excel, image and OCR comparisons · Local history · Import · Export',
                     ),
                     const Divider(height: 24),
                     const Text(
                       'PRO',
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    const Text('Planned PDF OCR, cloud sync and AI tools'),
+                    const Text('Planned cloud sync and AI tools'),
                     const SizedBox(height: 12),
                     const Text(
                       AppConfig.proMonthlyPriceLabel,

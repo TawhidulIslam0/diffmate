@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('switches between text and image comparison modes', (
+  testWidgets('switches between text, image, and OCR comparison modes', (
     tester,
   ) async {
     FilePicker.platform = _UnusedFilePicker();
@@ -24,7 +24,17 @@ void main() {
     );
     expect(find.text('Choose image'), findsNWidgets(2));
 
-    await tester.tap(find.text('Text & files'));
+    await tester.tap(find.text('OCR'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Recognize text on this device, then compare the extracted text.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('OCR and compare'), findsOneWidget);
+
+    await tester.tap(find.text('Text'));
     await tester.pumpAndSettle();
     expect(find.text('Paste or type here...'), findsNWidgets(2));
   });
