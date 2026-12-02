@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:excel/excel.dart' as xlsx;
 import 'package:file_picker/file_picker.dart';
 import 'package:diffmate/core/services/file_import_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,7 @@ void main() {
     expect(picker.requestedWithData, isTrue);
     expect(picker.requestedExtensions, contains('pdf'));
     expect(picker.requestedExtensions, contains('docx'));
+    expect(picker.requestedExtensions, contains('xlsx'));
   });
 
   test('extracts PDF text instead of decoding PDF bytes as UTF-8', () async {
@@ -99,6 +101,43 @@ void main() {
       ),
     );
   });
+
+  test('extracts cells and preserves worksheet boundaries in XLSX', () async {
+    final bytes = _xlsxWithData();
+    final picker = _MemoryFilePicker(
+      PlatformFile(name: 'sales.xlsx', size: bytes.length, bytes: bytes),
+    );
+
+    final imported = await FileImportService(picker: picker).pickTextFile();
+
+    expect(imported?.name, 'sales.xlsx');
+    expect(
+      imported?.content,
+      'Sheet: Sales\nProduct\tQuantity\nNotebook\t12\n\n'
+      'Sheet: Summary\nTotal\t12',
+    );
+  });
+
+  test('explains when an Excel workbook has no cell content', () async {
+    final bytes = Uint8List.fromList([0x50, 0x4b]);
+    final picker = _MemoryFilePicker(
+      PlatformFile(name: 'empty.XLSX', size: bytes.length, bytes: bytes),
+    );
+
+    await expectLater(
+      FileImportService(
+        picker: picker,
+        excelTextExtractor: (_, __) async => '  ',
+      ).pickTextFile(),
+      throwsA(
+        isA<ExcelImportException>().having(
+          (error) => error.message,
+          'message',
+          contains('contains no cell text or values'),
+        ),
+      ),
+    );
+  });
 }
 
 Uint8List _docxWithText() {
@@ -118,6 +157,26 @@ Uint8List _docxWithText() {
   final encoded = ZipEncoder().encode(archive);
   if (encoded == null) throw StateError('Could not encode test DOCX archive.');
   return Uint8List.fromList(encoded);
+}
+
+Uint8List _xlsxWithData() {
+  final workbook = xlsx.Excel.createExcel();
+  workbook.rename('Sheet1', 'Sales');
+  workbook['Sales'].appendRow([
+    xlsx.TextCellValue('Product'),
+    xlsx.TextCellValue('Quantity'),
+  ]);
+  workbook['Sales'].appendRow([
+    xlsx.TextCellValue('Notebook'),
+    const xlsx.IntCellValue(12),
+  ]);
+  workbook['Summary'].appendRow([
+    xlsx.TextCellValue('Total'),
+    const xlsx.IntCellValue(12),
+  ]);
+  final bytes = workbook.encode();
+  if (bytes == null) throw StateError('Could not encode test XLSX workbook.');
+  return Uint8List.fromList(bytes);
 }
 
 class _MemoryFilePicker extends FilePicker {

@@ -7,7 +7,7 @@ DiffMate is a local-first Flutter Android app with a Node.js API for required em
 - Text compare with line-level LCS-based diff and word-level changed spans for paired changed lines
 - Side-by-side and unified result modes
 - Ignore case / whitespace options, hide unchanged lines
-- Import text-based files, extract selectable text from PDFs, and extract paragraphs from Word `.docx` files via Android document picker (`file_picker`); scanned PDFs and legacy `.doc` files are not supported
+- Import text-based files, extract selectable text from PDFs and paragraphs from Word `.docx` files, and compare Excel `.xlsx` cell values across worksheets via Android document picker (`file_picker`); scanned PDFs and legacy `.doc`/`.xls` files are not supported
 - Automatically save comparisons to local history (SQLite via sqflite), delete history, reopen saved entries
 - Merge changed text by choosing Original or Revised, copy/share results, and export a `.txt` diff through Android's Save As dialog
 - Required email/password registration and sign-in against API; no Google login
@@ -32,11 +32,11 @@ Google Play product ID, Play Console subscription product, signing, server secre
 4. `flutter run`
 
 ## Files from your computer
-The app uses Android's system picker through `file_picker`. It imports text files, extracts selectable text from PDFs, and extracts paragraphs from Word `.docx` files locally; scanned PDFs that require OCR and legacy `.doc` files are not supported. On an emulator, files can be selected from the emulator's Downloads or shared locations. To move PC files into emulator storage, drag a file onto the running emulator or use Android Studio Device Explorer, then use Import in DiffMate and select the file from Downloads. The app cannot directly browse the host PC's filesystem (Android sandbox limitation).
+The app uses Android's system picker through `file_picker`. It imports text files, extracts selectable text from PDFs and paragraphs from Word `.docx` files, and compares cell values from Excel `.xlsx` worksheets locally. It does not compare formatting or calculate formulas; scanned PDFs requiring OCR and legacy `.doc`/`.xls` files are not supported. Excel import is limited to 250,000 cells. On an emulator, files can be selected from the emulator's Downloads or shared locations. To move PC files into emulator storage, drag a file onto the running emulator or use Android Studio Device Explorer, then use Import in DiffMate and select the file from Downloads. The app cannot directly browse the host PC's filesystem (Android sandbox limitation).
 
 ## Free vs Pro
-- Free: local text comparisons, import text files and selectable PDF/Word text, line/word differences, options, local history, merge, copy/export.
-- Pro ($10/month planned): Excel/image comparison, PDF OCR, and future cloud sync/AI features. Core text comparison remains free.
+- Free: local text comparisons, import text files and selectable PDF/Word text, compare Excel `.xlsx` cell values, line/word differences, options, local history, merge, copy/export.
+- Pro ($10/month planned): image comparison, PDF OCR, and future cloud sync/AI features. Core text comparison remains free.
 - Billing product ID placeholder: `diffmate_pro_monthly`. Create it in Play Console and update `mobile/lib/core/config/app_config.dart`.
 
 ## API security notes
