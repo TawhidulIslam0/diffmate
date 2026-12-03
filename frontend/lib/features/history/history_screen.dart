@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/models/comparison_record.dart';
-import '../../core/services/local_database.dart';
 import '../../core/services/diff_service.dart';
+import '../../core/services/cloud_sync_service.dart';
+import '../../core/services/local_database.dart';
 import '../compare/result_screen.dart';
 
 class HistoryScreen extends StatefulWidget {
@@ -14,6 +15,14 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   late Future<List<ComparisonRecord>> _history;
+  final CloudSyncService _cloudSync = CloudSyncService();
+  bool _syncing = false;
+
+  @override
+  void dispose() {
+    _cloudSync.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -26,6 +35,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.active && widget.active) {
       setState(_loadHistory);
+      _syncCloudHistory();
     }
   }
 
@@ -36,7 +46,10 @@ class _HistoryScreenState extends State<HistoryScreen> {
   Future<void> _delete(ComparisonRecord record) async {
     try {
       await LocalDatabase.instance.delete(record.id!);
-      if (mounted) setState(_loadHistory);
+      if (mounted) {
+        setState(_loadHistory);
+        _syncCloudHistory();
+      }
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -46,11 +59,67 @@ class _HistoryScreenState extends State<HistoryScreen> {
     }
   }
 
+  Future<void> _syncCloudHistory({bool manual = false}) async {
+    if (_syncing) return;
+    setState(() => _syncing = true);
+    try {
+      final result = manual
+          ? await _cloudSync.syncNow()
+          : await _cloudSync.syncIfEnabled();
+      if (!mounted) return;
+      if (result != null) {
+        setState(_loadHistory);
+        if (manual) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Sync complete: ${result.uploaded} uploaded, '
+                '${result.downloaded} downloaded, '
+                '${result.deleted} deletions synced.',
+              ),
+            ),
+          );
+        }
+      } else if (manual) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Enable cloud sync in Profile before syncing.'),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              manual
+                  ? 'Could not sync history: $error'
+                  : 'History is saved locally. Cloud sync failed: $error',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(
           title: const Text('History'),
           actions: [
+            IconButton(
+              onPressed:
+                  _syncing ? null : () => _syncCloudHistory(manual: true),
+              tooltip: 'Sync cloud history',
+              icon: _syncing
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.cloud_sync_outlined),
+            ),
             IconButton(
               onPressed: () => setState(_loadHistory),
               tooltip: 'Refresh history',

@@ -8,6 +8,7 @@ import '../../core/models/diff_line.dart';
 import '../../core/models/comparison_record.dart';
 import '../../core/services/diff_service.dart';
 import '../../core/services/local_database.dart';
+import '../../core/services/cloud_sync_service.dart';
 
 class _SideBySideRow {
   const _SideBySideRow({this.original, this.revised});
@@ -39,6 +40,7 @@ class ResultScreen extends StatefulWidget {
 
 class _ResultScreenState extends State<ResultScreen> {
   final DiffService _diff = DiffService();
+  final CloudSyncService _cloudSync = CloudSyncService();
   late final Map<DiffLine, List<DiffSegment>> _lineSegments;
   late final int _added;
   late final int _removed;
@@ -204,6 +206,21 @@ class _ResultScreenState extends State<ResultScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not save to local history: $error')),
+        );
+      }
+      return;
+    }
+
+    try {
+      await _cloudSync.syncIfEnabled();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Comparison is saved locally, but cloud sync failed: $error',
+            ),
+          ),
         );
       }
     }
@@ -537,5 +554,11 @@ class _ResultScreenState extends State<ResultScreen> {
             ],
           ),
         ));
+  }
+
+  @override
+  void dispose() {
+    _cloudSync.dispose();
+    super.dispose();
   }
 }

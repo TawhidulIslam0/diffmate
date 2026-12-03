@@ -13,23 +13,23 @@ DiffMate is a local-first Flutter Android app with a Node.js API for required em
 - Merge changed text by choosing Original or Revised, copy/share results, and export a `.txt` diff through Android's Save As dialog
 - Required email/password registration and sign-in against API; no Google login
 - Free and Pro ($10/month) plan UI and Google Play Billing wiring scaffold
-- Node/TypeScript REST API, JWT auth, PostgreSQL/Prisma schema, health, account, comparison history sync endpoints
+- Node/TypeScript REST API, JWT auth, PostgreSQL/Prisma schema, health, account, and Pro-gated comparison sync endpoints
 
 ## Not yet production-configured
-Google Play product ID, Play Console subscription product, signing, server secrets, deployed API URL, PostgreSQL instance, and Play purchase verification must be configured by you. Purchase UI wiring uses the Flutter `in_app_purchase` plugin but server-side purchase verification is intentionally marked as a production task. This project does not claim a verified paid entitlement before server validation.
+Google Play product ID, Play Console subscription product, signing, server secrets, deployed HTTPS API URL, PostgreSQL instance, and Play purchase verification must be configured by you. Cloud sync is opt-in and requires the authenticated account's server-side plan to be `PRO`; the client cannot grant that plan. Purchase UI wiring uses the Flutter `in_app_purchase` plugin, but server-side purchase verification is not implemented yet, so a Play purchase will not activate Pro until that verification is added and configured. Do not deploy cloud sync over plain HTTP.
 
 ## Run backend
 1. Install Node.js 20+ and PostgreSQL.
 2. `cd backend && cp .env.example .env` and fill values.
 3. `npm install`
-4. `npx prisma generate && npx prisma migrate dev --name init`
+4. `npm run db:generate && npx prisma migrate dev`
 5. `npm run dev`
-6. API defaults to `http://localhost:4000`; Android emulator uses `http://10.0.2.2:4000`.
+6. The API defaults to `http://localhost:4000`; Android emulator uses `http://10.0.2.2:4000` for development. Configure a public HTTPS API URL for release builds.
 
 ## Run Flutter
 1. Install Flutter stable and Android SDK.
-2. In `mobile`, run `flutter create --platforms=android .` once to regenerate the standard Android Gradle wrapper and template files; review/retain the package ID `com.example.diffmate` if Flutter asks. Then run `flutter pub get`.
-3. For emulator, API base URL defaults to `http://10.0.2.2:4000`. For a physical phone, change it to your computer's LAN IP in `mobile/lib/core/config/app_config.dart`.
+2. From `frontend`, run `flutter pub get`.
+3. For emulator, API base URL defaults to `http://10.0.2.2:4000`. For a physical phone, use your computer's LAN IP during development. For release builds, pass the deployed HTTPS endpoint with `--dart-define=API_BASE_URL=https://your-api.example`.
 4. `flutter run`
 
 ## Files from your computer
@@ -37,7 +37,8 @@ The app uses Android's system picker through `file_picker`. It imports text file
 
 ## Free vs Pro
 - Free: local text comparisons, image pixel comparison, OCR for images and scanned PDF pages, import text files and selectable PDF/Word text, compare Excel `.xlsx` cell values, line/word differences, options, local history, merge, copy/export/share.
-- Pro ($10/month planned): future cloud sync/AI features. Core and on-device OCR comparisons remain free.
+- Pro ($10/month planned): opt-in cloud synchronization of saved comparisons across devices; cloud sync uploads comparison text and syncs deletions. AI explanations remain planned.
+- Cloud sync is implemented in the app and API but is locked unless the server confirms the account's plan is `PRO`. Google Play purchase verification is not yet implemented; configure it before expecting subscriptions to unlock sync.
 - Billing product ID placeholder: `diffmate_pro_monthly`. Create it in Play Console and update `mobile/lib/core/config/app_config.dart`.
 
 ## API security notes

@@ -23,12 +23,17 @@ model User {
 }
 
 model Comparison {
-  id           String   @id @default(cuid())
-  userId       String
-  title        String
+  id            String    @id @default(cuid())
+  userId        String
+  clientId      String    @default(cuid())
+  title         String
   originalText  String   @db.Text
   revisedText   String   @db.Text
-  createdAt     DateTime @default(now())
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  @@index([userId, createdAt])
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clientId])
+  @@index([userId, createdAt, id])
 }
