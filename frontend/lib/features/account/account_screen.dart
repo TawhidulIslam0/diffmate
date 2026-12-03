@@ -212,7 +212,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     const Text(
-                      'Cloud sync with verified Pro status · AI tools planned',
+                      'AI change explanations · Cloud sync',
                     ),
                     const SizedBox(height: 12),
                     const Text(

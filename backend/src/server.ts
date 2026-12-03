@@ -6,6 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { authRouter } from './routes/auth';
 import { accountRouter } from './routes/account';
 import { comparisonRouter } from './routes/comparisons';
+import { explanationRouter } from './routes/explanations';
 
 const app = express();
 app.use(helmet());
@@ -16,6 +17,7 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'DiffMate AP
 app.use('/api/auth', authRouter);
 app.use('/api/account', accountRouter);
 app.use('/api/comparisons', comparisonRouter);
+app.use('/api/explanations', explanationRouter);
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   console.error('Unhandled API error', err);
   res.status(500).json({ message: 'Internal server error' });

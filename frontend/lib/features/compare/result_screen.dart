@@ -9,6 +9,7 @@ import '../../core/models/comparison_record.dart';
 import '../../core/services/diff_service.dart';
 import '../../core/services/local_database.dart';
 import '../../core/services/cloud_sync_service.dart';
+import '../../core/services/ai_change_explanation_service.dart';
 
 class _SideBySideRow {
   const _SideBySideRow({this.original, this.revised});
@@ -22,14 +23,15 @@ class _SideBySideRow {
 }
 
 class ResultScreen extends StatefulWidget {
-  const ResultScreen(
-      {super.key,
-      required this.original,
-      required this.revised,
-      required this.lines,
-      required this.ignoreCase,
-      required this.ignoreWhitespace,
-      this.saveToHistory = true});
+  const ResultScreen({
+    super.key,
+    required this.original,
+    required this.revised,
+    required this.lines,
+    required this.ignoreCase,
+    required this.ignoreWhitespace,
+    this.saveToHistory = true,
+  });
   final String original, revised;
   final List<DiffLine> lines;
   final bool ignoreCase, ignoreWhitespace;
@@ -41,11 +43,14 @@ class ResultScreen extends StatefulWidget {
 class _ResultScreenState extends State<ResultScreen> {
   final DiffService _diff = DiffService();
   final CloudSyncService _cloudSync = CloudSyncService();
+  final AiChangeExplanationService _aiExplanationService =
+      AiChangeExplanationService();
   late final Map<DiffLine, List<DiffSegment>> _lineSegments;
   late final int _added;
   late final int _removed;
   bool _unified = true;
   bool _hideUnchanged = false;
+  bool _explaining = false;
 
   @override
   void initState() {
@@ -54,9 +59,12 @@ class _ResultScreenState extends State<ResultScreen> {
     if (widget.saveToHistory) _saveToHistory();
   }
 
-  List<DiffLine> get _visible => _hideUnchanged
-      ? widget.lines.where((line) => line.kind != DiffKind.unchanged).toList()
-      : widget.lines;
+  List<DiffLine> get _visible =>
+      _hideUnchanged
+          ? widget.lines
+              .where((line) => line.kind != DiffKind.unchanged)
+              .toList()
+          : widget.lines;
 
   void _indexWordDiff() {
     final lineSegments = <DiffLine, List<DiffSegment>>{};
@@ -116,13 +124,16 @@ class _ResultScreenState extends State<ResultScreen> {
               .isNotEmpty)
             TextSpan(
               text: original ? segment.originalText : segment.revisedText,
-              style: segment.kind == DiffKind.unchanged
-                  ? null
-                  : TextStyle(
-                      backgroundColor:
-                          _wordHighlightColor(segment.kind, context),
-                      fontWeight: FontWeight.w700,
-                    ),
+              style:
+                  segment.kind == DiffKind.unchanged
+                      ? null
+                      : TextStyle(
+                        backgroundColor: _wordHighlightColor(
+                          segment.kind,
+                          context,
+                        ),
+                        fontWeight: FontWeight.w700,
+                      ),
             ),
       ],
     );
@@ -160,10 +171,12 @@ class _ResultScreenState extends State<ResultScreen> {
       final rowCount =
           removed.length > added.length ? removed.length : added.length;
       for (var row = 0; row < rowCount; row++) {
-        rows.add(_SideBySideRow(
-          original: row < removed.length ? removed[row] : null,
-          revised: row < added.length ? added[row] : null,
-        ));
+        rows.add(
+          _SideBySideRow(
+            original: row < removed.length ? removed[row] : null,
+            revised: row < added.length ? added[row] : null,
+          ),
+        );
       }
     }
     return rows;
@@ -183,25 +196,30 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
-  String _plain() => _visible.map((line) {
-        final prefix = line.kind == DiffKind.added
-            ? '+ '
-            : line.kind == DiffKind.removed
+  String _plain() => _visible
+      .map((line) {
+        final prefix =
+            line.kind == DiffKind.added
+                ? '+ '
+                : line.kind == DiffKind.removed
                 ? '- '
                 : '  ';
         return '$prefix${line.text}';
-      }).join('\n');
+      })
+      .join('\n');
 
   Future<void> _saveToHistory() async {
     final now = DateTime.now();
     final title = 'Comparison ${now.toLocal().toString().substring(0, 16)}';
     try {
-      await LocalDatabase.instance.save(ComparisonRecord(
-        title: title,
-        originalText: widget.original,
-        revisedText: widget.revised,
-        createdAt: now,
-      ));
+      await LocalDatabase.instance.save(
+        ComparisonRecord(
+          title: title,
+          originalText: widget.original,
+          revisedText: widget.revised,
+          createdAt: now,
+        ),
+      );
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -226,11 +244,119 @@ class _ResultScreenState extends State<ResultScreen> {
     }
   }
 
+  Future<void> _explainChanges() async {
+    setState(() => _explaining = true);
+    try {
+      final account = await _cloudSync.getAccount();
+      if (!mounted) return;
+      if (!account.isPro) {
+        await showDialog<void>(
+          context: context,
+          builder:
+              (context) => AlertDialog(
+                title: const Text('Pro feature'),
+                content: const Text(
+                  'Change explanations are available with a server-verified Pro '
+                  'plan.',
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('OK'),
+                  ),
+                ],
+              ),
+        );
+        return;
+      }
+
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder:
+            (context) => AlertDialog(
+              title: const Text('Send changed text to AI?'),
+              content: const Text(
+                'If you continue, up to 20 changed-line excerpts (up to 400 '
+                'characters each) will be sent to Google Gemini through DiffMate’s '
+                'API. Unchanged text and full documents are not sent. Do not use '
+                'this feature with sensitive or confidential text. If there are '
+                'no differences, nothing is sent.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Continue'),
+                ),
+              ],
+            ),
+      );
+      if (accepted != true || !mounted) return;
+
+      final explanation = await _aiExplanationService.explain(widget.lines);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder:
+            (context) => AlertDialog(
+              title: const Text('Change explanation'),
+              content: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(explanation.summary),
+                    if (explanation.details.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      for (final detail in explanation.details)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text('- $detail'),
+                        ),
+                      if (explanation.omittedChangeCount > 0)
+                        Text(
+                          '${explanation.omittedChangeCount} additional changes '
+                          'were not included in the AI request.',
+                        ),
+                    ],
+                    const SizedBox(height: 12),
+                    Text(
+                      'AI-generated from changed snippets only. It may be '
+                      'inaccurate; verify the explanation against the highlighted '
+                      'diff.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Close'),
+                ),
+              ],
+            ),
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not generate AI explanation: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _explaining = false);
+    }
+  }
+
   Future<void> _copy() async {
     await Clipboard.setData(ClipboardData(text: _plain()));
     if (mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('Comparison copied')));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Comparison copied')));
     }
   }
 
@@ -263,9 +389,13 @@ class _ResultScreenState extends State<ResultScreen> {
     final merged = useRevised ? widget.revised : widget.original;
     await Clipboard.setData(ClipboardData(text: merged));
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
           content: Text(
-              '${useRevised ? 'Revised' : 'Original'} text copied as merged result')));
+            '${useRevised ? 'Revised' : 'Original'} text copied as merged result',
+          ),
+        ),
+      );
     }
   }
 
@@ -275,50 +405,53 @@ class _ResultScreenState extends State<ResultScreen> {
     return Container(
       color: _color(line.kind, context),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 36,
-          child: Text(
-            '${line.originalLine ?? line.revisedLine ?? ''}',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontFamily: 'monospace',
-              fontSize: 11,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 36,
+            child: Text(
+              '${line.originalLine ?? line.revisedLine ?? ''}',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontFamily: 'monospace',
+                fontSize: 11,
+              ),
             ),
           ),
-        ),
-        SizedBox(
-          width: 20,
-          child: Text(
-            line.kind == DiffKind.added
-                ? '+'
-                : line.kind == DiffKind.removed
-                    ? '−'
-                    : ' ',
-            style: const TextStyle(fontFamily: 'monospace'),
+          SizedBox(
+            width: 20,
+            child: Text(
+              line.kind == DiffKind.added
+                  ? '+'
+                  : line.kind == DiffKind.removed
+                  ? '−'
+                  : ' ',
+              style: const TextStyle(fontFamily: 'monospace'),
+            ),
           ),
-        ),
-        Expanded(
-          child: SelectableText.rich(
-            _highlightedText(segments, original: original),
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+          Expanded(
+            child: SelectableText.rich(
+              _highlightedText(segments, original: original),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5),
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
   Widget _paneHeader(String title, int lineCount) => Expanded(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Text(
-            '$title  ·  $lineCount lines',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
-          ),
-        ),
-      );
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      child: Text(
+        '$title  ·  $lineCount lines',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
+      ),
+    ),
+  );
 
   Widget _sideBySideCell(
     DiffLine? line, {
@@ -326,18 +459,20 @@ class _ResultScreenState extends State<ResultScreen> {
     required List<DiffSegment> segments,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
-    final lineNumber = line == null
-        ? null
-        : original
+    final lineNumber =
+        line == null
+            ? null
+            : original
             ? line.originalLine
             : line.revisedLine;
-    final marker = line == null
-        ? ''
-        : line.kind == DiffKind.added
+    final marker =
+        line == null
+            ? ''
+            : line.kind == DiffKind.added
             ? '+'
             : line.kind == DiffKind.removed
-                ? '−'
-                : ' ';
+            ? '−'
+            : ' ';
     return Expanded(
       child: Container(
         color: line == null ? colorScheme.surface : _color(line.kind, context),
@@ -427,138 +562,173 @@ class _ResultScreenState extends State<ResultScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-        appBar: AppBar(title: const Text('Comparison results'), actions: [
+      appBar: AppBar(
+        title: const Text('Comparison results'),
+        actions: [
           IconButton(
-              onPressed: _copy, tooltip: 'Copy', icon: const Icon(Icons.copy)),
-          IconButton(
-              onPressed: _export,
-              tooltip: 'Export as text file',
-              icon: const Icon(Icons.file_download_outlined)),
-          IconButton(
-              onPressed: () =>
-                  Share.share(_plain(), subject: 'DiffMate comparison'),
-              tooltip: 'Share',
-              icon: const Icon(Icons.share)),
-        ]),
-        body: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-          child: Column(
-            children: [
-              Card(
-                margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            Chip(
-                              avatar: const Icon(
-                                Icons.add_circle_outline,
-                                size: 18,
-                              ),
-                              label: Text('$_added added'),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            Chip(
-                              avatar: const Icon(
-                                Icons.remove_circle_outline,
-                                size: 18,
-                              ),
-                              label: Text('$_removed removed'),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Tooltip(
-                        message: 'Hide unchanged lines',
-                        child: FilterChip(
-                          label: const Text('Hide same'),
-                          selected: _hideUnchanged,
-                          onSelected: (value) =>
-                              setState(() => _hideUnchanged = value),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.view_agenda_outlined),
-                    label: Text('Unified'),
-                  ),
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.view_column_outlined),
-                    label: Text('Side-by-side'),
-                  ),
-                ],
-                selected: {_unified},
-                onSelectionChanged: (value) =>
-                    setState(() => _unified = value.first),
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: _unified
-                        ? ListView.builder(
-                            itemCount: _visible.length,
-                            itemBuilder: (context, index) =>
-                                _row(_visible[index], index),
-                          )
-                        : _buildSideBySide(),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _merge(false),
-                      icon: const Icon(Icons.undo),
-                      label: const Text('Use Original'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () => _merge(true),
-                      icon: const Icon(Icons.redo),
-                      label: const Text('Use Revised'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            onPressed: _copy,
+            tooltip: 'Copy',
+            icon: const Icon(Icons.copy),
           ),
-        ));
+          IconButton(
+            onPressed: _export,
+            tooltip: 'Export as text file',
+            icon: const Icon(Icons.file_download_outlined),
+          ),
+          IconButton(
+            onPressed:
+                () => Share.share(_plain(), subject: 'DiffMate comparison'),
+            tooltip: 'Share',
+            icon: const Icon(Icons.share),
+          ),
+        ],
+      ),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        child: Column(
+          children: [
+            Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          Chip(
+                            avatar: const Icon(
+                              Icons.add_circle_outline,
+                              size: 18,
+                            ),
+                            label: Text('$_added added'),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Chip(
+                            avatar: const Icon(
+                              Icons.remove_circle_outline,
+                              size: 18,
+                            ),
+                            label: Text('$_removed removed'),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: 'Hide unchanged lines',
+                      child: FilterChip(
+                        label: const Text('Hide same'),
+                        selected: _hideUnchanged,
+                        onSelected:
+                            (value) => setState(() => _hideUnchanged = value),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: _explaining ? null : _explainChanges,
+                icon:
+                    _explaining
+                        ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                        : const Icon(Icons.auto_awesome_outlined),
+                label: Text(
+                  _explaining
+                      ? 'Generating AI explanation...'
+                      : 'Explain changes with AI · Pro',
+                ),
+              ),
+            ),
+            Text(
+              'Generated on-device; this feature does not send comparison text.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 10),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.view_agenda_outlined),
+                  label: Text('Unified'),
+                ),
+                ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.view_column_outlined),
+                  label: Text('Side-by-side'),
+                ),
+              ],
+              selected: {_unified},
+              onSelectionChanged:
+                  (value) => setState(() => _unified = value.first),
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child:
+                      _unified
+                          ? ListView.builder(
+                            itemCount: _visible.length,
+                            itemBuilder:
+                                (context, index) =>
+                                    _row(_visible[index], index),
+                          )
+                          : _buildSideBySide(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _merge(false),
+                    icon: const Icon(Icons.undo),
+                    label: const Text('Use Original'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _merge(true),
+                    icon: const Icon(Icons.redo),
+                    label: const Text('Use Revised'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   void dispose() {
     _cloudSync.dispose();
+    _aiExplanationService.dispose();
     super.dispose();
   }
 }
